@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Multiplayer Snake — Side Quest</title>
+    <title>Snake Puzzle Arena — 10 Levels</title>
     <link rel="stylesheet" href="styles.css" />
     <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script defer src="engine.js"></script>
@@ -77,20 +77,24 @@
 
         <div class="hud-stats">
           <div class="stat-card">
+            <span class="stat-label">Level</span>
+            <span id="level-value" class="stat-value">1/10</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Apples</span>
+            <span id="apples-value" class="stat-value">0/15</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Time</span>
+            <span id="timer-value" class="stat-value stat-value--accent">01:15</span>
+          </div>
+          <div class="stat-card">
             <span class="stat-label">Score</span>
             <span id="score-value" class="stat-value">0</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Best</span>
             <span id="best-score-value" class="stat-value stat-value--accent">0</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Length</span>
-            <span id="length-value" class="stat-value">3</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Speed</span>
-            <span id="speed-value" class="stat-value">1.0x</span>
           </div>
         </div>
       </header>
@@ -103,21 +107,21 @@
               width="560"
               height="560"
               role="img"
-              aria-label="28 by 28 Multiplayer Snake game grid"
+              aria-label="28 by 28 Puzzle Snake game grid"
             ></canvas>
 
             <div id="game-overlay" class="overlay" data-state="READY" role="dialog" aria-live="polite">
               <div class="overlay-card">
-                <span id="overlay-badge" class="overlay-badge">READY</span>
+                <span id="overlay-badge" class="overlay-badge">LEVEL 1</span>
                 <h2 id="overlay-title" class="overlay-title">Press Arrow Keys or Swipe</h2>
                 <p id="overlay-subtitle" class="overlay-subtitle">
-                  Avoid walls, 2-cell temporary hazards, and other snakes. Dead snakes drop food!
+                  Eat 15 apples before time runs out, then enter the Portal! Avoid puzzle walls, 2-cell hazards, and other snakes.
                 </p>
                 <p id="overlay-highscore-badge" class="highscore-badge" hidden>
                   New Best Score!
                 </p>
                 <button id="overlay-action-btn" class="btn btn--primary btn--lg" type="button">
-                  Start Game
+                  Start Level
                 </button>
               </div>
             </div>
@@ -132,45 +136,17 @@
 
       <section class="controls-section" aria-label="On-screen directional controls">
         <div class="dpad" role="group" aria-label="Directional pad">
-          <button
-            class="dpad-btn dpad-btn--up"
-            type="button"
-            data-dir="UP"
-            aria-label="Move Up"
-          >
-            &#9650;
-          </button>
-          <button
-            class="dpad-btn dpad-btn--left"
-            type="button"
-            data-dir="LEFT"
-            aria-label="Move Left"
-          >
-            &#9664;
-          </button>
-          <button
-            class="dpad-btn dpad-btn--down"
-            type="button"
-            data-dir="DOWN"
-            aria-label="Move Down"
-          >
-            &#9660;
-          </button>
-          <button
-            class="dpad-btn dpad-btn--right"
-            type="button"
-            data-dir="RIGHT"
-            aria-label="Move Right"
-          >
-            &#9654;
-          </button>
+          <button class="dpad-btn dpad-btn--up" type="button" data-dir="UP" aria-label="Move Up">&#9650;</button>
+          <button class="dpad-btn dpad-btn--left" type="button" data-dir="LEFT" aria-label="Move Left">&#9664;</button>
+          <button class="dpad-btn dpad-btn--down" type="button" data-dir="DOWN" aria-label="Move Down">&#9660;</button>
+          <button class="dpad-btn dpad-btn--right" type="button" data-dir="RIGHT" aria-label="Move Right">&#9654;</button>
         </div>
       </section>
 
       <footer class="controls-legend" aria-label="Keyboard and touch shortcuts">
         <span class="legend-item"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> P1 / Swipe</span>
-        <span class="legend-item"><kbd>WASD</kbd> P2 (Local 2P)</span>
-        <span class="legend-item"><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
+        <span class="legend-item"><kbd>WASD</kbd> P2</span>
+        <span class="legend-item"><kbd>Space</kbd> Pause</span>
         <span class="legend-item"><kbd>R</kbd> Restart</span>
       </footer>
     </main>

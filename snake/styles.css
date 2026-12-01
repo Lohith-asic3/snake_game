@@ -194,8 +194,8 @@ body {
 /* Stats */
 .hud-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .stat-card {
@@ -453,6 +453,12 @@ body {
   border-color: rgba(251, 113, 133, 0.38);
 }
 
+.overlay[data-state="LEVEL_COMPLETE"] .overlay-badge {
+  background: rgba(34, 211, 238, 0.16);
+  color: #22d3ee;
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
 .overlay-title {
   margin: 2px 0 0;
   font-size: 1.15rem;
@@ -564,27 +570,61 @@ kbd {
 }
 
 @media (max-width: 720px) {
+  body {
+    padding: 6px;
+    align-items: flex-start;
+  }
+
+  .app-shell {
+    padding: 10px;
+    gap: 8px;
+    min-height: calc(100dvh - 12px);
+    justify-content: space-between;
+  }
+
   .arena-layout {
     grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .stage-wrapper {
+    max-width: min(100%, 48dvh);
+  }
+
+  .leaderboard {
+    padding: 8px 10px;
   }
 
   .leaderboard-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .dpad {
+    grid-template-columns: repeat(3, 52px);
+    grid-template-rows: repeat(2, 42px);
+  }
+
+  .controls-legend {
+    display: none;
+  }
 }
 
 @media (max-width: 480px) {
-  body {
-    padding: 8px;
-  }
-
-  .app-shell {
-    padding: 12px;
-    gap: 10px;
-  }
-
   .hud-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .stat-card {
+    padding: 5px 4px;
+  }
+
+  .stat-label {
+    font-size: 0.56rem;
+  }
+
+  .stat-value {
+    font-size: 0.82rem;
   }
 }

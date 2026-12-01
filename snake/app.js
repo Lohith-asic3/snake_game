@@ -9,8 +9,9 @@
 
   const {
     GAME_STATES,
-    BASE_TICK_MS,
     createInitialState,
+    advanceToNextLevel,
+    tickTimer,
     queueDirection,
     step,
     serializeState,
@@ -20,10 +21,11 @@
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
 
+  const levelEl = document.getElementById("level-value");
+  const applesEl = document.getElementById("apples-value");
+  const timerEl = document.getElementById("timer-value");
   const scoreEl = document.getElementById("score-value");
   const bestScoreEl = document.getElementById("best-score-value");
-  const lengthEl = document.getElementById("length-value");
-  const speedEl = document.getElementById("speed-value");
   const pauseBtn = document.getElementById("pause-btn");
   const restartBtn = document.getElementById("restart-btn");
 
@@ -242,6 +244,51 @@
     }
   }
 
+  function renderPuzzleWalls(cellSize) {
+    if (!state.puzzleWalls || state.puzzleWalls.length === 0) {
+      return;
+    }
+    ctx.save();
+    for (const wall of state.puzzleWalls) {
+      const pad = 1;
+      const x = wall.x * cellSize + pad;
+      const y = wall.y * cellSize + pad;
+      const size = cellSize - pad * 2;
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.5;
+      drawRoundedRect(x, y, size, size, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderPortal(cellSize, nowMs) {
+    if (!state.portal) {
+      return;
+    }
+    const cx = (state.portal.x + 0.5) * cellSize;
+    const cy = (state.portal.y + 0.5) * cellSize;
+    const pulse = 1 + 0.14 * Math.sin(nowMs * 0.008);
+    const outerR = cellSize * 0.44 * pulse;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(34, 211, 238, 0.9)";
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#a855f7";
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR * 0.52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function renderBoard(nowMs) {
     const cellSize = LOGICAL_SIZE / state.gridSize;
 
@@ -260,7 +307,9 @@
     }
     ctx.stroke();
 
+    renderPuzzleWalls(cellSize);
     renderObstacles(cellSize, nowMs);
+    renderPortal(cellSize, nowMs);
     renderFoods(cellSize, nowMs);
     renderSnakes(cellSize);
   }
@@ -307,28 +356,39 @@
     );
   }
 
+  function formatTimer(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function syncUI() {
     const tracked = getTrackedSnake();
-    const speedMultiplier = (BASE_TICK_MS / state.tickMs).toFixed(1);
+    const timeText = formatTimer(state.levelTimeLeftMs);
     const lbKey = state.snakes
-      .map((s) => `${s.id}:${s.score}:${s.alive ? 1 : 0}`)
+      .map((s) => `${s.id}:${s.level}:${s.score}:${s.alive ? 1 : 0}`)
       .join(",");
-    const uiKey = `${tracked.score}|${bestScore}|${tracked.segments.length}|${speedMultiplier}|${state.status}|${isNewBest}|${currentMode}|${lbKey}`;
+    const uiKey = `${state.level}|${state.levelApples}|${state.levelTarget}|${timeText}|${tracked.score}|${bestScore}|${state.status}|${isNewBest}|${currentMode}|${Boolean(state.portal)}|${lbKey}`;
     if (uiKey === lastUiKey) {
       return;
     }
     lastUiKey = uiKey;
 
+    levelEl.textContent = `${state.level}/${state.maxLevel}`;
+    applesEl.textContent = state.portal
+      ? "PORTAL!"
+      : `${state.levelApples}/${state.levelTarget}`;
+    timerEl.textContent = timeText;
     scoreEl.textContent = String(tracked.score);
     bestScoreEl.textContent = String(bestScore);
-    lengthEl.textContent = String(tracked.segments.length);
-    speedEl.textContent = `${speedMultiplier}x`;
     renderLeaderboard();
 
     const isGuest = currentMode === "ONLINE" && netClient.getRole() === "GUEST";
     pauseBtn.textContent = state.status === GAME_STATES.PAUSED ? "Resume" : "Pause";
     pauseBtn.disabled =
       isGuest ||
+      state.status === GAME_STATES.LEVEL_COMPLETE ||
       state.status === GAME_STATES.GAME_OVER ||
       state.status === GAME_STATES.WON;
     restartBtn.disabled = isGuest;
@@ -343,14 +403,19 @@
     overlayHighScoreEl.hidden = !isNewBest;
 
     if (state.status === GAME_STATES.READY) {
-      overlayBadgeEl.textContent = "READY";
+      overlayBadgeEl.textContent = `LEVEL ${state.level}`;
       overlayTitleEl.textContent =
         currentMode === "LOCAL_2P"
           ? "P1: Arrows | P2: WASD"
           : "Press Arrow Keys or Swipe";
-      overlaySubtitleEl.textContent =
-        "Avoid walls, 2-cell temporary hazards, and other snakes. Dead snakes drop food!";
-      overlayActionBtn.textContent = isGuest ? "Waiting for Host..." : "Start Game";
+      overlaySubtitleEl.textContent = `Eat ${state.levelTarget} apples in ${formatTimer(state.levelTimeLeftMs)}, then enter the Portal!`;
+      overlayActionBtn.textContent = isGuest ? "Waiting for Host..." : "Start Level";
+      overlayActionBtn.disabled = isGuest;
+    } else if (state.status === GAME_STATES.LEVEL_COMPLETE) {
+      overlayBadgeEl.textContent = `LEVEL ${state.level} CLEARED`;
+      overlayTitleEl.textContent = `Portal Reached!`;
+      overlaySubtitleEl.textContent = `Get ready for Level ${state.level + 1} — a harder puzzle awaits.`;
+      overlayActionBtn.textContent = isGuest ? "Waiting for Host..." : `Start Level ${state.level + 1}`;
       overlayActionBtn.disabled = isGuest;
     } else if (state.status === GAME_STATES.PAUSED) {
       overlayBadgeEl.textContent = "PAUSED";
@@ -359,13 +424,13 @@
       overlayActionBtn.textContent = "Resume";
       overlayActionBtn.disabled = isGuest;
     } else if (state.status === GAME_STATES.WON) {
-      overlayBadgeEl.textContent = "VICTORY";
-      overlayTitleEl.textContent = `Perfect Board! Score: ${tracked.score}`;
-      overlaySubtitleEl.textContent = "You filled the arena.";
+      overlayBadgeEl.textContent = "CAMPAIGN VICTORY";
+      overlayTitleEl.textContent = `All 10 Levels Cleared! Score: ${tracked.score}`;
+      overlaySubtitleEl.textContent = "You conquered every puzzle arena.";
       overlayActionBtn.textContent = "Play Again";
       overlayActionBtn.disabled = isGuest;
     } else {
-      overlayBadgeEl.textContent = "GAME OVER";
+      overlayBadgeEl.textContent = state.timeExpired ? "TIME UP" : "GAME OVER";
       overlayTitleEl.textContent = state.winnerName
         ? `Winner: ${state.winnerName}`
         : `Final Score: ${tracked.score}`;
@@ -677,7 +742,14 @@
   });
 
   overlayActionBtn.addEventListener("click", () => {
-    if (state.status === GAME_STATES.GAME_OVER || state.status === GAME_STATES.WON) {
+    if (state.status === GAME_STATES.LEVEL_COMPLETE) {
+      advanceToNextLevel(state);
+      accumulatorMs = 0;
+      syncUI();
+      if (currentMode === "ONLINE" && netClient.getRole() === "HOST") {
+        netClient.broadcastState(serializeState(state));
+      }
+    } else if (state.status === GAME_STATES.GAME_OVER || state.status === GAME_STATES.WON) {
       resetMatch(false);
     } else {
       startGame();
@@ -718,6 +790,7 @@
 
     const isGuest = currentMode === "ONLINE" && netClient.getRole() === "GUEST";
     if (!isGuest && state.status === GAME_STATES.RUNNING) {
+      tickTimer(state, deltaMs);
       accumulatorMs += deltaMs;
       let stepped = false;
       while (accumulatorMs >= state.tickMs && state.status === GAME_STATES.RUNNING) {
@@ -731,7 +804,7 @@
           saveBestScore(bestScore);
         }
       }
-      if (stepped && currentMode === "ONLINE" && netClient.getRole() === "HOST") {
+      if ((stepped || state.status !== GAME_STATES.RUNNING) && currentMode === "ONLINE" && netClient.getRole() === "HOST") {
         netClient.broadcastState(serializeState(state));
       }
       syncUI();

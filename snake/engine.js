@@ -2,13 +2,14 @@
   "use strict";
 
   const GRID_SIZE = 28;
+  const MAX_LEVEL = 10;
   const BASE_TICK_MS = 135;
   const MIN_TICK_MS = 72;
-  const SPEED_STEP_MS = 2;
+  const SPEED_DECAY_RATE = 0.012;
   const MAX_TURN_QUEUE = 2;
 
   const OBSTACLE_SPAWN_INTERVAL_TICKS = 35;
-  const OBSTACLE_LIFETIME_TICKS = 90; // ~12 seconds at base speed
+  const OBSTACLE_LIFETIME_TICKS = 90;
   const MAX_ACTIVE_OBSTACLES = 4;
 
   const DIRECTIONS = Object.freeze({
@@ -22,6 +23,7 @@
     READY: "READY",
     RUNNING: "RUNNING",
     PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
     GAME_OVER: "GAME_OVER",
     WON: "WON",
   });
@@ -44,6 +46,13 @@
     { x: 14, y: 22, dir: "UP" },
   ]);
 
+  function getLevelConfig(level) {
+    const clamped = Math.max(1, Math.min(MAX_LEVEL, level));
+    const appleTarget = 15 + Math.floor(((clamped - 1) * 5) / 9);
+    const durationMs = (75 - (clamped - 1) * 2) * 1000;
+    return { level: clamped, appleTarget, durationMs };
+  }
+
   function isValidDirection(dir) {
     return Object.prototype.hasOwnProperty.call(DIRECTIONS, dir);
   }
@@ -57,16 +66,116 @@
     return a.dx + b.dx === 0 && a.dy + b.dy === 0;
   }
 
-  function computeTickMs(maxScore) {
-    return Math.max(MIN_TICK_MS, BASE_TICK_MS - maxScore * SPEED_STEP_MS);
+  function computeTickMs(totalApplesEaten) {
+    return Math.round(
+      MIN_TICK_MS + (BASE_TICK_MS - MIN_TICK_MS) * Math.exp(-SPEED_DECAY_RATE * totalApplesEaten)
+    );
   }
 
   function cellKey(x, y) {
     return `${x},${y}`;
   }
 
+  function isConnectedGrid(gridSize, wallSet, startCell) {
+    const visited = new Set([cellKey(startCell.x, startCell.y)]);
+    const queue = [startCell];
+    let headIdx = 0;
+
+    while (headIdx < queue.length) {
+      const curr = queue[headIdx];
+      headIdx += 1;
+      for (const dir of Object.values(DIRECTIONS)) {
+        const nx = curr.x + dir.dx;
+        const ny = curr.y + dir.dy;
+        if (nx < 0 || nx >= gridSize || ny < 0 || ny >= gridSize) {
+          continue;
+        }
+        const k = cellKey(nx, ny);
+        if (!wallSet.has(k) && !visited.has(k)) {
+          visited.add(k);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    }
+
+    const totalOpen = gridSize * gridSize - wallSet.size;
+    return visited.size === totalOpen;
+  }
+
+  function generatePuzzleWalls(level, gridSize, snakes, rng = Math.random) {
+    const protectedSet = new Set();
+    for (const snake of snakes) {
+      for (const seg of snake.segments) {
+        for (let dy = -2; dy <= 2; dy += 1) {
+          for (let dx = -2; dx <= 2; dx += 1) {
+            protectedSet.add(cellKey(seg.x + dx, seg.y + dy));
+          }
+        }
+      }
+      const head = snake.segments[0];
+      const vec = DIRECTIONS[snake.direction];
+      for (let s = 1; s <= 4; s += 1) {
+        protectedSet.add(cellKey(head.x + vec.dx * s, head.y + vec.dy * s));
+      }
+    }
+
+    const wallSet = new Set();
+    const walls = [];
+    const targetBlocks = 4 + level * 2;
+    let attempts = 0;
+
+    while (walls.length < targetBlocks && attempts < targetBlocks * 12) {
+      attempts += 1;
+      const len = 2 + Math.floor(rng() * Math.min(4, 1 + Math.ceil(level / 3)));
+      const horizontal = rng() < 0.5;
+      const sx = 2 + Math.floor(rng() * (gridSize - 4));
+      const sy = 2 + Math.floor(rng() * (gridSize - 4));
+
+      const cells = [];
+      let valid = true;
+      for (let i = 0; i < len; i += 1) {
+        const cx = horizontal ? sx + i : sx;
+        const cy = horizontal ? sy : sy + i;
+        if (cx <= 1 || cx >= gridSize - 2 || cy <= 1 || cy >= gridSize - 2) {
+          valid = false;
+          break;
+        }
+        const k = cellKey(cx, cy);
+        if (protectedSet.has(k) || wallSet.has(k)) {
+          valid = false;
+          break;
+        }
+        cells.push({ x: cx, y: cy, key: k });
+      }
+
+      if (!valid) {
+        continue;
+      }
+
+      for (const c of cells) {
+        wallSet.add(c.key);
+      }
+
+      if (isConnectedGrid(gridSize, wallSet, snakes[0].segments[0])) {
+        for (const c of cells) {
+          walls.push({ x: c.x, y: c.y });
+        }
+      } else {
+        for (const c of cells) {
+          wallSet.delete(c.key);
+        }
+      }
+    }
+
+    return walls;
+  }
+
   function getOccupiedSet(state, includeHeadBuffer = false) {
     const occupied = new Set();
+
+    for (const wall of state.puzzleWalls) {
+      occupied.add(cellKey(wall.x, wall.y));
+    }
 
     for (const snake of state.snakes) {
       if (!snake.alive) {
@@ -94,11 +203,15 @@
       }
     }
 
+    if (state.portal) {
+      occupied.add(cellKey(state.portal.x, state.portal.y));
+    }
+
     return occupied;
   }
 
-  function spawnFood(state, type = "normal", rng = Math.random) {
-    const occupied = getOccupiedSet(state, false);
+  function spawnOpenCell(state, includeHeadBuffer = false, rng = Math.random) {
+    const occupied = getOccupiedSet(state, includeHeadBuffer);
     const emptyCells = [];
 
     for (let y = 0; y < state.gridSize; y += 1) {
@@ -113,8 +226,20 @@
       return null;
     }
 
-    const chosen = emptyCells[Math.floor(rng() * emptyCells.length)];
-    return { x: chosen.x, y: chosen.y, type };
+    return emptyCells[Math.floor(rng() * emptyCells.length)];
+  }
+
+  function spawnFood(state, type = "normal", rng = Math.random) {
+    const chosen = spawnOpenCell(state, false, rng);
+    return chosen ? { x: chosen.x, y: chosen.y, type } : null;
+  }
+
+  function spawnPortal(state, rng = Math.random) {
+    const chosen = spawnOpenCell(state, true, rng);
+    if (chosen) {
+      state.portal = { x: chosen.x, y: chosen.y };
+    }
+    return state.portal;
   }
 
   function spawnTemporaryObstacle(state, rng = Math.random) {
@@ -130,14 +255,12 @@
         if (blocked.has(cellKey(x, y))) {
           continue;
         }
-        // Horizontal 2x1
         if (x + 1 < state.gridSize && !blocked.has(cellKey(x + 1, y))) {
           candidates.push([
             { x, y },
             { x: x + 1, y },
           ]);
         }
-        // Vertical 1x2
         if (y + 1 < state.gridSize && !blocked.has(cellKey(x, y + 1))) {
           candidates.push([
             { x, y },
@@ -162,7 +285,7 @@
     return obstacle;
   }
 
-  function createSnake(player, index) {
+  function createSnake(player, index, level = 1) {
     const slot = SPAWN_SLOTS[index % SPAWN_SLOTS.length];
     const vec = DIRECTIONS[slot.dir];
     const palette = COLOR_PALETTES[index % COLOR_PALETTES.length];
@@ -180,9 +303,43 @@
       segments,
       direction: slot.dir,
       turnQueue: [],
-      score: 0,
-      alive: true,
+      score: player.score ?? 0,
+      level,
+      alive: player.alive !== undefined ? player.alive : true,
     };
+  }
+
+  function setupLevel(state, level, rng = Math.random) {
+    const cfg = getLevelConfig(level);
+    state.level = cfg.level;
+    state.levelTarget = cfg.appleTarget;
+    state.levelApples = 0;
+    state.levelTimeLeftMs = cfg.durationMs;
+    state.timeExpired = false;
+    state.portal = null;
+    state.obstacles = [];
+    state.foods = [];
+    state.tickCount = 0;
+
+    state.snakes = state.snakes.map((s, idx) =>
+      createSnake(
+        { id: s.id, name: s.name, score: s.score, alive: s.alive },
+        idx,
+        cfg.level
+      )
+    );
+
+    state.puzzleWalls = generatePuzzleWalls(cfg.level, state.gridSize, state.snakes, rng);
+
+    const foodTarget = Math.max(1, Math.min(3, state.snakes.filter((s) => s.alive).length));
+    for (let i = 0; i < foodTarget; i += 1) {
+      const f = spawnFood(state, "normal", rng);
+      if (f) {
+        state.foods.push(f);
+      }
+    }
+
+    return state;
   }
 
   function createInitialState(options = {}) {
@@ -194,13 +351,22 @@
         ? options.players
         : [{ id: "p1", name: "Player 1" }];
 
-    const snakes = players.map((p, idx) => createSnake(p, idx));
+    const snakes = players.map((p, idx) => createSnake(p, idx, 1));
     const state = {
       gridSize,
       mode,
+      level: 1,
+      maxLevel: MAX_LEVEL,
+      levelTarget: 15,
+      levelApples: 0,
+      totalApplesEaten: 0,
+      levelTimeLeftMs: 75000,
+      timeExpired: false,
       snakes,
+      puzzleWalls: [],
       foods: [],
       obstacles: [],
+      portal: null,
       tickCount: 0,
       tickMs: BASE_TICK_MS,
       status: GAME_STATES.READY,
@@ -208,14 +374,28 @@
       winnerName: null,
     };
 
-    const foodTarget = Math.max(1, Math.min(3, snakes.length));
-    for (let i = 0; i < foodTarget; i += 1) {
-      const f = spawnFood(state, "normal", rng);
-      if (f) {
-        state.foods.push(f);
-      }
-    }
+    return setupLevel(state, 1, rng);
+  }
 
+  function advanceToNextLevel(state, rng = Math.random) {
+    if (state.level >= MAX_LEVEL) {
+      state.status = GAME_STATES.WON;
+      return state;
+    }
+    setupLevel(state, state.level + 1, rng);
+    state.status = GAME_STATES.RUNNING;
+    return state;
+  }
+
+  function tickTimer(state, deltaMs) {
+    if (state.status !== GAME_STATES.RUNNING) {
+      return state;
+    }
+    state.levelTimeLeftMs = Math.max(0, state.levelTimeLeftMs - deltaMs);
+    if (state.levelTimeLeftMs <= 0) {
+      state.timeExpired = true;
+      state.status = GAME_STATES.GAME_OVER;
+    }
     return state;
   }
 
@@ -251,22 +431,17 @@
 
   function dropFoodAlongSnake(state, snake) {
     const existingFood = new Set(state.foods.map((f) => cellKey(f.x, f.y)));
-    const obstacleCells = new Set();
+    const blocked = new Set(state.puzzleWalls.map((w) => cellKey(w.x, w.y)));
     for (const obs of state.obstacles) {
       for (const c of obs.cells) {
-        obstacleCells.add(cellKey(c.x, c.y));
+        blocked.add(cellKey(c.x, c.y));
       }
     }
 
     for (const seg of snake.segments) {
-      if (
-        seg.x >= 0 &&
-        seg.x < state.gridSize &&
-        seg.y >= 0 &&
-        seg.y < state.gridSize
-      ) {
+      if (seg.x >= 0 && seg.x < state.gridSize && seg.y >= 0 && seg.y < state.gridSize) {
         const key = cellKey(seg.x, seg.y);
-        if (!existingFood.has(key) && !obstacleCells.has(key)) {
+        if (!existingFood.has(key) && !blocked.has(key)) {
           state.foods.push({ x: seg.x, y: seg.y, type: "drop" });
           existingFood.add(key);
         }
@@ -301,15 +476,13 @@
     }
 
     state.tickCount += 1;
-
-    // Expire temporary 2-cell obstacles
     state.obstacles = state.obstacles.filter((obs) => obs.expiresAtTick > state.tickCount);
 
-    // Periodically spawn temporary 2-cell obstacle
     if (state.tickCount > 0 && state.tickCount % OBSTACLE_SPAWN_INTERVAL_TICKS === 0) {
       spawnTemporaryObstacle(state, rng);
     }
 
+    const wallSet = new Set(state.puzzleWalls.map((w) => cellKey(w.x, w.y)));
     const obstacleSet = new Set();
     for (const obs of state.obstacles) {
       for (const c of obs.cells) {
@@ -320,7 +493,6 @@
     const livingSnakes = state.snakes.filter((s) => s.alive);
     const plannedMoves = new Map();
 
-    // 1. Compute planned next head & food consumption for each living snake
     for (const snake of livingSnakes) {
       if (snake.turnQueue.length > 0) {
         snake.direction = snake.turnQueue.shift();
@@ -338,35 +510,29 @@
       });
     }
 
-    // 2. Detect simultaneous head-on collisions onto the same cell
     const headCounts = new Map();
     for (const [, move] of plannedMoves) {
       const k = cellKey(move.nextX, move.nextY);
       headCounts.set(k, (headCounts.get(k) || 0) + 1);
     }
 
-    // 3. Evaluate wall, obstacle, self, other-snake body, and head-on deaths
     const newlyDeadIds = new Set();
     for (const snake of livingSnakes) {
       const move = plannedMoves.get(snake.id);
       const { nextX, nextY } = move;
+      const nextKey = cellKey(nextX, nextY);
 
-      if (
-        nextX < 0 ||
-        nextX >= state.gridSize ||
-        nextY < 0 ||
-        nextY >= state.gridSize
-      ) {
+      if (nextX < 0 || nextX >= state.gridSize || nextY < 0 || nextY >= state.gridSize) {
         newlyDeadIds.add(snake.id);
         continue;
       }
 
-      if (obstacleSet.has(cellKey(nextX, nextY))) {
+      if (wallSet.has(nextKey) || obstacleSet.has(nextKey)) {
         newlyDeadIds.add(snake.id);
         continue;
       }
 
-      if ((headCounts.get(cellKey(nextX, nextY)) || 0) > 1) {
+      if ((headCounts.get(nextKey) || 0) > 1) {
         newlyDeadIds.add(snake.id);
         continue;
       }
@@ -389,16 +555,24 @@
       }
     }
 
-    // 4. Advance surviving snakes and handle food eating
     const eatenFoodIndices = new Set();
+    let enteredPortal = false;
+
     for (const snake of livingSnakes) {
       if (newlyDeadIds.has(snake.id)) {
         continue;
       }
       const move = plannedMoves.get(snake.id);
       snake.segments.unshift({ x: move.nextX, y: move.nextY });
+
+      if (state.portal && move.nextX === state.portal.x && move.nextY === state.portal.y) {
+        enteredPortal = true;
+      }
+
       if (move.willEat) {
         snake.score += 1;
+        state.levelApples += 1;
+        state.totalApplesEaten += 1;
         eatenFoodIndices.add(move.foodIdx);
       } else {
         snake.segments.pop();
@@ -409,7 +583,6 @@
       state.foods = state.foods.filter((_, idx) => !eatenFoodIndices.has(idx));
     }
 
-    // 5. Mark dead snakes and drop food along their bodies
     for (const snake of livingSnakes) {
       if (newlyDeadIds.has(snake.id)) {
         snake.alive = false;
@@ -417,22 +590,25 @@
       }
     }
 
-    // Ensure at least 1 normal food pellet exists if grid has space
+    if (enteredPortal) {
+      state.status =
+        state.level >= MAX_LEVEL ? GAME_STATES.WON : GAME_STATES.LEVEL_COMPLETE;
+      return state;
+    }
+
+    if (!state.portal && state.levelApples >= state.levelTarget) {
+      spawnPortal(state, rng);
+    }
+
     const hasNormalFood = state.foods.some((f) => f.type === "normal");
     if (!hasNormalFood) {
       const f = spawnFood(state, "normal", rng);
       if (f) {
         state.foods.push(f);
-      } else if (state.foods.length === 0 && state.snakes.length === 1) {
-        state.status = GAME_STATES.WON;
-        return state;
       }
     }
 
-    // Update speed based on highest score
-    const maxScore = state.snakes.reduce((m, s) => Math.max(m, s.score), 0);
-    state.tickMs = computeTickMs(maxScore);
-
+    state.tickMs = computeTickMs(state.totalApplesEaten);
     resolveRoundWinner(state);
     return state;
   }
@@ -441,6 +617,13 @@
     return {
       gridSize: state.gridSize,
       mode: state.mode,
+      level: state.level,
+      maxLevel: state.maxLevel,
+      levelTarget: state.levelTarget,
+      levelApples: state.levelApples,
+      totalApplesEaten: state.totalApplesEaten,
+      levelTimeLeftMs: state.levelTimeLeftMs,
+      timeExpired: state.timeExpired,
       snakes: state.snakes.map((s) => ({
         id: s.id,
         name: s.name,
@@ -448,10 +631,13 @@
         segments: s.segments,
         direction: s.direction,
         score: s.score,
+        level: s.level,
         alive: s.alive,
       })),
+      puzzleWalls: state.puzzleWalls,
       foods: state.foods,
       obstacles: state.obstacles,
+      portal: state.portal,
       tickCount: state.tickCount,
       tickMs: state.tickMs,
       status: state.status,
@@ -461,24 +647,16 @@
   }
 
   function applySnapshot(targetState, snapshot) {
-    targetState.gridSize = snapshot.gridSize;
-    targetState.mode = snapshot.mode;
-    targetState.snakes = snapshot.snakes;
-    targetState.foods = snapshot.foods;
-    targetState.obstacles = snapshot.obstacles;
-    targetState.tickCount = snapshot.tickCount;
-    targetState.tickMs = snapshot.tickMs;
-    targetState.status = snapshot.status;
-    targetState.winnerId = snapshot.winnerId;
-    targetState.winnerName = snapshot.winnerName;
+    Object.assign(targetState, snapshot);
     return targetState;
   }
 
   const SnakeEngine = Object.freeze({
     GRID_SIZE,
+    MAX_LEVEL,
     BASE_TICK_MS,
     MIN_TICK_MS,
-    SPEED_STEP_MS,
+    SPEED_DECAY_RATE,
     MAX_TURN_QUEUE,
     OBSTACLE_SPAWN_INTERVAL_TICKS,
     OBSTACLE_LIFETIME_TICKS,
@@ -486,11 +664,15 @@
     DIRECTIONS,
     GAME_STATES,
     COLOR_PALETTES,
+    getLevelConfig,
     isOppositeDirection,
     computeTickMs,
     spawnFood,
+    spawnPortal,
     spawnTemporaryObstacle,
     createInitialState,
+    advanceToNextLevel,
+    tickTimer,
     queueDirection,
     step,
     serializeState,
