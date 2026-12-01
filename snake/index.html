@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Snake — Side Quest</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="engine.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="hud" aria-label="Game status and controls">
+        <div class="hud-top">
+          <div class="hud-brand">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <h1 class="brand-title">SNAKE</h1>
+          </div>
+
+          <div class="hud-actions">
+            <button id="pause-btn" class="btn btn--secondary" type="button" aria-label="Pause or resume game">
+              Pause
+            </button>
+            <button id="restart-btn" class="btn btn--primary" type="button" aria-label="Restart game">
+              Restart
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-stats">
+          <div class="stat-card">
+            <span class="stat-label">Score</span>
+            <span id="score-value" class="stat-value">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Best</span>
+            <span id="best-score-value" class="stat-value stat-value--accent">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Length</span>
+            <span id="length-value" class="stat-value">3</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Speed</span>
+            <span id="speed-value" class="stat-value">1.0x</span>
+          </div>
+        </div>
+      </header>
+
+      <section class="stage-section" aria-label="Snake game board">
+        <div class="stage-wrapper">
+          <canvas
+            id="game-canvas"
+            width="480"
+            height="480"
+            role="img"
+            aria-label="20 by 20 Snake game grid"
+          ></canvas>
+
+          <div id="game-overlay" class="overlay" data-state="READY" role="dialog" aria-live="polite">
+            <div class="overlay-card">
+              <span id="overlay-badge" class="overlay-badge">READY</span>
+              <h2 id="overlay-title" class="overlay-title">Press Arrow Keys to Play</h2>
+              <p id="overlay-subtitle" class="overlay-subtitle">
+                Steer with Arrow Keys or WASD. Collect food to grow and avoid walls or your own tail.
+              </p>
+              <p id="overlay-highscore-badge" class="highscore-badge" hidden>
+                New Best Score!
+              </p>
+              <button id="overlay-action-btn" class="btn btn--primary btn--lg" type="button">
+                Start Game
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="controls-section" aria-label="On-screen directional controls">
+        <div class="dpad" role="group" aria-label="Directional pad">
+          <button
+            class="dpad-btn dpad-btn--up"
+            type="button"
+            data-dir="UP"
+            aria-label="Move Up"
+          >
+            &#9650;
+          </button>
+          <button
+            class="dpad-btn dpad-btn--left"
+            type="button"
+            data-dir="LEFT"
+            aria-label="Move Left"
+          >
+            &#9664;
+          </button>
+          <button
+            class="dpad-btn dpad-btn--down"
+            type="button"
+            data-dir="DOWN"
+            aria-label="Move Down"
+          >
+            &#9660;
+          </button>
+          <button
+            class="dpad-btn dpad-btn--right"
+            type="button"
+            data-dir="RIGHT"
+            aria-label="Move Right"
+          >
+            &#9654;
+          </button>
+        </div>
+      </section>
+
+      <footer class="controls-legend" aria-label="Keyboard shortcuts">
+        <span class="legend-item"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>WASD</kbd> Move</span>
+        <span class="legend-item"><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
+        <span class="legend-item"><kbd>R</kbd> Restart</span>
+      </footer>
+    </main>
+  </body>
+</html>
