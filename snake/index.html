@@ -2,10 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Snake — Side Quest</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Multiplayer Snake — Side Quest</title>
     <link rel="stylesheet" href="styles.css" />
+    <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script defer src="engine.js"></script>
+    <script defer src="net.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -14,7 +19,7 @@
         <div class="hud-top">
           <div class="hud-brand">
             <span class="brand-dot" aria-hidden="true"></span>
-            <h1 class="brand-title">SNAKE</h1>
+            <h1 class="brand-title">SNAKE ARENA</h1>
           </div>
 
           <div class="hud-actions">
@@ -26,6 +31,49 @@
             </button>
           </div>
         </div>
+
+        <div class="mode-bar" role="group" aria-label="Game mode selector">
+          <button class="mode-btn is-active" type="button" data-mode="SOLO">Solo</button>
+          <button class="mode-btn" type="button" data-mode="LOCAL_2P">Local 2P</button>
+          <button class="mode-btn" type="button" data-mode="ONLINE">Online Room</button>
+        </div>
+
+        <section id="online-lobby" class="lobby-panel" hidden aria-label="Online multiplayer room">
+          <div class="lobby-row">
+            <input
+              id="player-name-input"
+              class="text-input"
+              type="text"
+              maxlength="14"
+              placeholder="Your name"
+              aria-label="Player name"
+            />
+            <button id="create-room-btn" class="btn btn--primary" type="button">
+              Create Room
+            </button>
+          </div>
+
+          <div class="lobby-row">
+            <input
+              id="room-code-input"
+              class="text-input text-input--mono"
+              type="text"
+              maxlength="12"
+              placeholder="Room code"
+              aria-label="Room code to join"
+            />
+            <button id="join-room-btn" class="btn btn--secondary" type="button">
+              Join
+            </button>
+            <button id="copy-link-btn" class="btn btn--secondary" type="button" hidden>
+              Copy Link
+            </button>
+          </div>
+
+          <p id="room-status-text" class="room-status">
+            Create a room or enter a code to play online.
+          </p>
+        </section>
 
         <div class="hud-stats">
           <div class="stat-card">
@@ -47,32 +95,39 @@
         </div>
       </header>
 
-      <section class="stage-section" aria-label="Snake game board">
-        <div class="stage-wrapper">
-          <canvas
-            id="game-canvas"
-            width="480"
-            height="480"
-            role="img"
-            aria-label="20 by 20 Snake game grid"
-          ></canvas>
+      <section class="arena-layout">
+        <div class="stage-section" aria-label="Snake game board">
+          <div class="stage-wrapper">
+            <canvas
+              id="game-canvas"
+              width="560"
+              height="560"
+              role="img"
+              aria-label="28 by 28 Multiplayer Snake game grid"
+            ></canvas>
 
-          <div id="game-overlay" class="overlay" data-state="READY" role="dialog" aria-live="polite">
-            <div class="overlay-card">
-              <span id="overlay-badge" class="overlay-badge">READY</span>
-              <h2 id="overlay-title" class="overlay-title">Press Arrow Keys to Play</h2>
-              <p id="overlay-subtitle" class="overlay-subtitle">
-                Steer with Arrow Keys or WASD. Collect food to grow and avoid walls or your own tail.
-              </p>
-              <p id="overlay-highscore-badge" class="highscore-badge" hidden>
-                New Best Score!
-              </p>
-              <button id="overlay-action-btn" class="btn btn--primary btn--lg" type="button">
-                Start Game
-              </button>
+            <div id="game-overlay" class="overlay" data-state="READY" role="dialog" aria-live="polite">
+              <div class="overlay-card">
+                <span id="overlay-badge" class="overlay-badge">READY</span>
+                <h2 id="overlay-title" class="overlay-title">Press Arrow Keys or Swipe</h2>
+                <p id="overlay-subtitle" class="overlay-subtitle">
+                  Avoid walls, 2-cell temporary hazards, and other snakes. Dead snakes drop food!
+                </p>
+                <p id="overlay-highscore-badge" class="highscore-badge" hidden>
+                  New Best Score!
+                </p>
+                <button id="overlay-action-btn" class="btn btn--primary btn--lg" type="button">
+                  Start Game
+                </button>
+              </div>
             </div>
           </div>
         </div>
+
+        <aside id="leaderboard-panel" class="leaderboard" aria-label="Player leaderboard">
+          <h2 class="leaderboard-title">Players</h2>
+          <ul id="leaderboard-list" class="leaderboard-list"></ul>
+        </aside>
       </section>
 
       <section class="controls-section" aria-label="On-screen directional controls">
@@ -112,8 +167,9 @@
         </div>
       </section>
 
-      <footer class="controls-legend" aria-label="Keyboard shortcuts">
-        <span class="legend-item"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>WASD</kbd> Move</span>
+      <footer class="controls-legend" aria-label="Keyboard and touch shortcuts">
+        <span class="legend-item"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&larr;</kbd> <kbd>&rarr;</kbd> P1 / Swipe</span>
+        <span class="legend-item"><kbd>WASD</kbd> P2 (Local 2P)</span>
         <span class="legend-item"><kbd>Space</kbd> / <kbd>P</kbd> Pause</span>
         <span class="legend-item"><kbd>R</kbd> Restart</span>
       </footer>

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/", "destination": "/snake/index.html" },
+    { "source": "/styles.css", "destination": "/snake/styles.css" },
+    { "source": "/engine.js", "destination": "/snake/engine.js" },
+    { "source": "/net.js", "destination": "/snake/net.js" },
+    { "source": "/app.js", "destination": "/snake/app.js" }
+  ],
+  "headers": [
+    {
+      "source": "/snake/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    }
+  ]
+}
