@@ -1,16 +1,16 @@
 (function (root) {
   "use strict";
 
-  const GRID_SIZE = 28;
+  const GRID_SIZE = 20;
   const MAX_LEVEL = 10;
   const BASE_TICK_MS = 135;
   const MIN_TICK_MS = 72;
-  const SPEED_DECAY_RATE = 0.012;
+  const SPEED_DECAY_RATE = 0.015;
   const MAX_TURN_QUEUE = 2;
 
   const OBSTACLE_SPAWN_INTERVAL_TICKS = 35;
   const OBSTACLE_LIFETIME_TICKS = 90;
-  const MAX_ACTIVE_OBSTACLES = 4;
+  const MAX_ACTIVE_OBSTACLES = 3;
 
   const DIRECTIONS = Object.freeze({
     UP: Object.freeze({ dx: 0, dy: -1 }),
@@ -38,18 +38,18 @@
   ]);
 
   const SPAWN_SLOTS = Object.freeze([
-    { x: 5, y: 6, dir: "RIGHT" },
-    { x: 22, y: 21, dir: "LEFT" },
-    { x: 22, y: 6, dir: "DOWN" },
-    { x: 5, y: 21, dir: "UP" },
-    { x: 14, y: 5, dir: "DOWN" },
-    { x: 14, y: 22, dir: "UP" },
+    { x: 4, y: 4, dir: "RIGHT" },
+    { x: 15, y: 15, dir: "LEFT" },
+    { x: 15, y: 4, dir: "DOWN" },
+    { x: 4, y: 15, dir: "UP" },
+    { x: 10, y: 3, dir: "DOWN" },
+    { x: 10, y: 16, dir: "UP" },
   ]);
 
   function getLevelConfig(level) {
     const clamped = Math.max(1, Math.min(MAX_LEVEL, level));
-    const appleTarget = 15 + Math.floor(((clamped - 1) * 5) / 9);
-    const durationMs = (75 - (clamped - 1) * 2) * 1000;
+    const appleTarget = 5 + Math.floor(((clamped - 1) * 10) / 9);
+    const durationMs = (50 + (clamped - 1) * 2) * 1000;
     return { level: clamped, appleTarget, durationMs };
   }
 
@@ -102,6 +102,38 @@
     return visited.size === totalOpen;
   }
 
+  function buildMazeShape(sx, sy, shapeType, len, rng) {
+    const pts = [];
+    if (shapeType === 0) {
+      // Long horizontal or vertical corridor
+      const horiz = rng() < 0.5;
+      for (let i = 0; i < len; i += 1) {
+        pts.push({ x: horiz ? sx + i : sx, y: horiz ? sy : sy + i });
+      }
+    } else if (shapeType === 1) {
+      // Long L-shape
+      const arm1 = Math.max(2, Math.floor(len * 0.6));
+      const arm2 = Math.max(2, len - arm1 + 1);
+      for (let i = 0; i < arm1; i += 1) {
+        pts.push({ x: sx + i, y: sy });
+      }
+      for (let j = 1; j < arm2; j += 1) {
+        pts.push({ x: sx + arm1 - 1, y: sy + j });
+      }
+    } else {
+      // Z-bend / stepped wall
+      const half = Math.max(2, Math.floor(len / 2));
+      for (let i = 0; i < half; i += 1) {
+        pts.push({ x: sx + i, y: sy });
+      }
+      pts.push({ x: sx + half - 1, y: sy + 1 });
+      for (let i = 0; i < half; i += 1) {
+        pts.push({ x: sx + half - 1 + i, y: sy + 2 });
+      }
+    }
+    return pts;
+  }
+
   function generatePuzzleWalls(level, gridSize, snakes, rng = Math.random) {
     const protectedSet = new Set();
     for (const snake of snakes) {
@@ -121,34 +153,60 @@
 
     const wallSet = new Set();
     const walls = [];
-    const targetBlocks = 4 + level * 2;
+
+    // 1. Change outer grid shape per level & per game with corner chamfers / edge notches
+    const cornerSize = 1 + Math.floor(rng() * Math.min(3, Math.ceil(level / 3)));
+    const corners = [
+      { cx: 0, cy: 0, dx: 1, dy: 1 },
+      { cx: gridSize - 1, cy: 0, dx: -1, dy: 1 },
+      { cx: 0, cy: gridSize - 1, dx: 1, dy: -1 },
+      { cx: gridSize - 1, cy: gridSize - 1, dx: -1, dy: -1 },
+    ];
+    for (const c of corners) {
+      if (rng() < 0.75) {
+        for (let y = 0; y < cornerSize; y += 1) {
+          for (let x = 0; x < cornerSize - y; x += 1) {
+            const wx = c.cx + c.dx * x;
+            const wy = c.cy + c.dy * y;
+            const k = cellKey(wx, wy);
+            if (!protectedSet.has(k) && !wallSet.has(k)) {
+              wallSet.add(k);
+              walls.push({ x: wx, y: wy });
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Add long and differently shaped internal maze puzzles
+    const targetWallCells = 12 + level * 5;
     let attempts = 0;
 
-    while (walls.length < targetBlocks && attempts < targetBlocks * 12) {
+    while (walls.length < targetWallCells && attempts < 140) {
       attempts += 1;
-      const len = 2 + Math.floor(rng() * Math.min(4, 1 + Math.ceil(level / 3)));
-      const horizontal = rng() < 0.5;
-      const sx = 2 + Math.floor(rng() * (gridSize - 4));
-      const sy = 2 + Math.floor(rng() * (gridSize - 4));
+      const len = 4 + Math.floor(rng() * Math.min(5, 2 + Math.ceil(level / 2)));
+      const shapeType = Math.floor(rng() * 3);
+      const sx = 2 + Math.floor(rng() * (gridSize - 6));
+      const sy = 2 + Math.floor(rng() * (gridSize - 6));
 
+      const rawCells = buildMazeShape(sx, sy, shapeType, len, rng);
       const cells = [];
       let valid = true;
-      for (let i = 0; i < len; i += 1) {
-        const cx = horizontal ? sx + i : sx;
-        const cy = horizontal ? sy : sy + i;
-        if (cx <= 1 || cx >= gridSize - 2 || cy <= 1 || cy >= gridSize - 2) {
+
+      for (const pt of rawCells) {
+        if (pt.x <= 1 || pt.x >= gridSize - 2 || pt.y <= 1 || pt.y >= gridSize - 2) {
           valid = false;
           break;
         }
-        const k = cellKey(cx, cy);
+        const k = cellKey(pt.x, pt.y);
         if (protectedSet.has(k) || wallSet.has(k)) {
           valid = false;
           break;
         }
-        cells.push({ x: cx, y: cy, key: k });
+        cells.push({ x: pt.x, y: pt.y, key: k });
       }
 
-      if (!valid) {
+      if (!valid || cells.length === 0) {
         continue;
       }
 
@@ -357,10 +415,10 @@
       mode,
       level: 1,
       maxLevel: MAX_LEVEL,
-      levelTarget: 15,
+      levelTarget: 5,
       levelApples: 0,
       totalApplesEaten: 0,
-      levelTimeLeftMs: 75000,
+      levelTimeLeftMs: 50000,
       timeExpired: false,
       snakes,
       puzzleWalls: [],

@@ -28,6 +28,8 @@
   const bestScoreEl = document.getElementById("best-score-value");
   const pauseBtn = document.getElementById("pause-btn");
   const restartBtn = document.getElementById("restart-btn");
+  const viewToggleBtn = document.getElementById("view-toggle-btn");
+  const appShellEl = document.querySelector(".app-shell");
 
   const modeButtons = document.querySelectorAll(".mode-btn[data-mode]");
   const onlineLobbyEl = document.getElementById("online-lobby");
@@ -217,14 +219,17 @@
       const len = snake.segments.length;
       for (let i = len - 1; i >= 0; i -= 1) {
         const seg = snake.segments[i];
-        const pad = i === 0 ? 1.2 : 2;
-        const x = seg.x * cellSize + pad;
-        const y = seg.y * cellSize + pad;
-        const size = cellSize - pad * 2;
+        const cx = (seg.x + 0.5) * cellSize;
+        const cy = (seg.y + 0.5) * cellSize;
         const t = len > 1 ? i / (len - 1) : 0;
+        const radius =
+          i === 0
+            ? cellSize * 0.46
+            : cellSize * (0.42 - 0.16 * t);
 
         ctx.fillStyle = interpolateHex(snake.color.head, snake.color.tail, t);
-        drawRoundedRect(x, y, size, size, i === 0 ? 6 : 4);
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
 
         if (i === 0) {
@@ -235,7 +240,7 @@
             ctx.textAlign = "center";
             ctx.fillText(
               snake.name,
-              (seg.x + 0.5) * cellSize,
+              cx,
               Math.max(10, seg.y * cellSize - 3)
             );
           }
@@ -412,10 +417,21 @@
       overlayActionBtn.textContent = isGuest ? "Waiting for Host..." : "Start Level";
       overlayActionBtn.disabled = isGuest;
     } else if (state.status === GAME_STATES.LEVEL_COMPLETE) {
-      overlayBadgeEl.textContent = `LEVEL ${state.level} CLEARED`;
-      overlayTitleEl.textContent = `Portal Reached!`;
-      overlaySubtitleEl.textContent = `Get ready for Level ${state.level + 1} — a harder puzzle awaits.`;
-      overlayActionBtn.textContent = isGuest ? "Waiting for Host..." : `Start Level ${state.level + 1}`;
+      const isFinalNext = state.level === 9;
+      overlayBadgeEl.textContent = isFinalNext
+        ? "FINAL LEVEL NEXT"
+        : `LEVEL ${state.level} CLEARED`;
+      overlayTitleEl.textContent = isFinalNext
+        ? "Final Level Reached!"
+        : "Portal Reached!";
+      overlaySubtitleEl.textContent = isFinalNext
+        ? "You have reached Level 10 — the final and hardest puzzle!"
+        : `Get ready for Level ${state.level + 1} — a harder puzzle awaits.`;
+      overlayActionBtn.textContent = isGuest
+        ? "Waiting for Host..."
+        : isFinalNext
+          ? "Enter Final Level (10)"
+          : `Start Level ${state.level + 1}`;
       overlayActionBtn.disabled = isGuest;
     } else if (state.status === GAME_STATES.PAUSED) {
       overlayBadgeEl.textContent = "PAUSED";
@@ -728,6 +744,17 @@
       btn.blur();
     });
   });
+
+  if (viewToggleBtn && appShellEl) {
+    viewToggleBtn.addEventListener("click", () => {
+      const nextView =
+        appShellEl.dataset.view === "PORTRAIT" ? "LANDSCAPE" : "PORTRAIT";
+      appShellEl.dataset.view = nextView;
+      viewToggleBtn.textContent =
+        nextView === "PORTRAIT" ? "View: Mobile" : "View: Window";
+      viewToggleBtn.blur();
+    });
+  }
 
   pauseBtn.addEventListener("click", () => {
     togglePause();
